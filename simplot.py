@@ -10,6 +10,7 @@ from Bio.Seq import Seq
 import argparse 
 import argcomplete
 import os
+import re
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import subprocess
@@ -600,7 +601,7 @@ def assign_colors(results_df, metadata=None, metadata_id_col=None, metadata_geno
 
 
 # Function to generate and save the SimPlots
-def plot_simplot(results_df, outdir, outformat, query_genotype=None, windowsize=None, stepsize=None, axes_width_in=14.0, fig_height_in=5.0, model="pdist"):
+def plot_simplot(results_df, outdir, outformat, query_genotype=None, windowsize=None, stepsize=None, axes_width_in=14.0, fig_height_in=5.0, model="pdist", genotype_order=None):
 
     # Base margins and paddings (in inches)
     base_left_margin_in = 0.6
@@ -628,8 +629,26 @@ def plot_simplot(results_df, outdir, outformat, query_genotype=None, windowsize=
         axes_height_in / fig_height_in,
     ])
 
-    # Get IDs of reference sequences (plotting one line for each)
+    # Get IDs of reference sequences (plotting one line for each), sorted by clade so the legend is grouped.
+    # Clades follow genotype_order (e.g. the colors file order) when given, then a natural sort; sequences
+    # without a clade come last.
     reference_seqs = results_df["seq2"].unique()
+    if "genotype" in results_df.columns:
+        seq_genotype = results_df.drop_duplicates("seq2").set_index("seq2")["genotype"]
+        order_rank = {g: i for i, g in enumerate(genotype_order or [])}
+
+        def natural_key(text):
+            return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(text))]
+
+        def clade_sort_key(seq):
+            g = seq_genotype.get(seq)
+            if pd.isna(g):
+                return (2, 0, [], natural_key(seq))
+            if g in order_rank:
+                return (0, order_rank[g], [], natural_key(seq))
+            return (1, 0, natural_key(g), natural_key(seq))
+
+        reference_seqs = sorted(reference_seqs, key=clade_sort_key)
 
     # Get the query sequence ID and genotype (if available)
     query_seq = results_df["seq1"].values[0]
@@ -923,7 +942,7 @@ def main():
                 
             # Plot the SimPlot
             print(f"    └── Creating SimPlot")
-            plot_simplot(results_df, args.outplots, args.outformat, query_genotype, args.windowsize, args.stepsize, axes_width_in=args.width, fig_height_in=args.height, model=args.distance_model)
+            plot_simplot(results_df, args.outplots, args.outformat, query_genotype, args.windowsize, args.stepsize, axes_width_in=args.width, fig_height_in=args.height, model=args.distance_model, genotype_order=list(colors["genotype"]) if colors is not None else None)
 
             print(f"[INFO] Finished processing query sequence: {query_id}\n============================================================")
 
@@ -1027,7 +1046,7 @@ def main():
 
             # Plot the SimPlot
             print(f"    └── Creating SimPlot")
-            plot_simplot(results_df, args.outplots, args.outformat, query_genotype, args.windowsize, args.stepsize, axes_width_in=args.width, fig_height_in=args.height, model=args.distance_model)
+            plot_simplot(results_df, args.outplots, args.outformat, query_genotype, args.windowsize, args.stepsize, axes_width_in=args.width, fig_height_in=args.height, model=args.distance_model, genotype_order=list(colors["genotype"]) if colors is not None else None)
 
             print(f"[INFO] Finished processing query sequence: {query_id}\n============================================================")
     
